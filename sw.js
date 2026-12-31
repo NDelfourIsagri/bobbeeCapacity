@@ -1,7 +1,8 @@
-const CACHE = 'bobbee-v1';
+const CACHE = 'bobbee-v2';
 const SHELL = [
   '/bobbeeCapacity/',
   '/bobbeeCapacity/assets/css/app.css',
+  '/bobbeeCapacity/assets/js/scoring.js',
   '/bobbeeCapacity/assets/js/app.js',
   '/bobbeeCapacity/assets/img/favicon.svg',
 ];

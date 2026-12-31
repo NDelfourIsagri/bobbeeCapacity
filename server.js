@@ -758,6 +758,17 @@ app.delete('/api/teams/:id', auth, superAdminOnly, aw(async (req, res) => {
 // BACKLOG (RICE)
 // ═══════════════════════════════════════════════════════
 
+const SCORE_POINTS  = [0, 20, 40, 80, 100];
+const EFFORT_POINTS = [0, 10, 20, 40, 80, 100];
+
+// Un onglet resté ouvert avant la migration peut encore envoyer les anciens efforts (1-2-3-5-8)
+function gridError({ reach, impact, confidence, effort }) {
+  const bad = Object.entries({ reach, impact, confidence }).find(([, v]) => !SCORE_POINTS.includes(Number(v || 0)));
+  if (bad) return `Valeur ${bad[0]} hors grille : ${bad[1]}`;
+  if (!EFFORT_POINTS.includes(Number(effort || 0))) return `Effort hors grille : ${effort}. Rechargez la page.`;
+  return null;
+}
+
 app.get('/api/backlog', auth, aw(async (req, res) => {
   const { teamId, source, syncSprints } = req.query;
   if (!teamId) return res.status(400).json({ error: 'teamId requis' });
@@ -857,6 +868,8 @@ app.get('/api/backlog/cross-team', auth, aw(async (req, res) => {
 app.post('/api/backlog', auth, adminOnly, aw(async (req, res) => {
   const { teamId, jiraId, label, sprintId, reach, impact, confidence, effort } = req.body;
   if (!teamId) return res.status(400).json({ error: 'teamId requis' });
+  const invalid = gridError(req.body);
+  if (invalid) return res.status(400).json({ error: invalid });
   const [max] = await pool.query('SELECT COALESCE(MAX(position),0)+1 as pos FROM backlog WHERE team_id=?', [teamId]);
   const pos = max[0].pos;
   const [r] = await pool.query(
@@ -869,6 +882,8 @@ app.post('/api/backlog', auth, adminOnly, aw(async (req, res) => {
 
 app.put('/api/backlog/:id', auth, adminOnly, aw(async (req, res) => {
   const { jiraId, label, sprintId, reach, impact, confidence, effort, risk, criticality, devValidated } = req.body;
+  const invalid = gridError(req.body);
+  if (invalid) return res.status(400).json({ error: invalid });
 
   // Détection de report : sprint déplacé depuis un sprint déjà commencé vers un sprint ultérieur
   const [curRows] = await pool.query('SELECT sprint_id, carry_over_count, original_sprint_id FROM backlog WHERE id=?', [req.params.id]);

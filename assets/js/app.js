@@ -763,17 +763,17 @@ function renderDash(){
   const objsBlock=!cur?'<p style="color:var(--text3);font-size:13px">Aucun sprint actif</p>'
     :objs.length===0?'<p style="color:var(--text3);font-size:13px">Aucun objectif</p>'
     :objs.map(o=>`<div class="objective-item" ${canToggle?`onclick="toggleObj('${cur.id}','${o.id}')" style="cursor:pointer"`:''}><div class="checkbox ${o.done?'checked':''}"></div><span style="font-size:13px;${o.done?'text-decoration:line-through;color:var(--text3)':''}">${o.text}</span></div>`).join('');
-  const sprintBacklog=cur?(S.backlog||[]).filter(r=>String(r.sprint_id)===String(cur.id)).sort((a,b)=>{const sc=r=>r.effort>0?Math.round((r.reach*r.impact*r.confidence)/r.effort):0;return sc(b)-sc(a);}):[];
+  const sprintBacklog=cur?(S.backlog||[]).filter(r=>String(r.sprint_id)===String(cur.id)).sort((a,b)=>compareScores(riceScore(a),riceScore(b))):[];
   const backlogBlock=cur&&sprintBacklog.length>0?`
     <div style="height:1px;background:var(--divider);margin:10px 0"></div>
     <div style="font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Backlog du sprint</div>
     ${sprintBacklog.map(r=>{
-      const score=r.effort>0?Math.round((r.reach*r.impact*r.confidence)/r.effort):0;
+      const score=riceScore(r);
       const jiraLink=r.jira_id?`<a href="https://isagri.atlassian.net/browse/${encodeURIComponent(r.jira_id)}" target="_blank" rel="noopener" style="font-size:10px;font-weight:600;color:var(--primary);text-decoration:none;flex-shrink:0">${r.jira_id}</a>`:'';
       return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--divider)">
         ${jiraLink}
         <span style="font-size:12px;color:var(--text);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onmouseenter="showBlTip(event,this)" onmouseleave="hideBlTip()" data-tip="${(r.label||'').replace(/"/g,'&quot;')}">${r.label||'—'}</span>
-        ${score>0?`<span style="font-size:10px;font-weight:700;color:var(--primary);flex-shrink:0">${score}</span>`:''}
+        ${score!==null?`<span style="font-size:10px;font-weight:700;color:var(--primary);flex-shrink:0">${score}</span>`:''}
       </div>`;
     }).join('')}`:''
   document.getElementById('dash-obj').innerHTML=velBlock+objsBlock+backlogBlock;
@@ -2157,10 +2157,10 @@ function switchBlTab(tab){
   if(tab==='chrono')renderGantt();
 }
 
-const BL_REACH_TIPS='20 pts : 0-40% des utilisateurs\n40 pts : 40-60% des utilisateurs\n80 pts : 60-80% des utilisateurs\n100 pts : 100% des utilisateurs';
-const BL_IMPACT_TIPS='20 pts : Irritant faible\n40 pts : Irritant fort / Bug bloquant\n80 pts : Besoin réglementaire / conformité\n100 pts : Impact business direct';
-const BL_CONF_TIPS='20 pts : Hypothèse, intuition\n40 pts : Quelques retours utilisateurs\n80 pts : Retours support et terrain\n100 pts : Metrics, tests utilisateurs et réglementation';
-const BL_EFFORT_TIPS='1 : jusqu\'à 1 semaine\n2 : jusqu\'à 2 semaines\n3 : 1 sprint\n5 : 2 sprints\n8 : 3 sprints ou plus';
+const BL_REACH_TIPS='20 pts : 0-40% des dossiers\n40 pts : 40-60% des dossiers\n80 pts : 60-80% des dossiers\n100 pts : 100% des dossiers';
+const BL_IMPACT_TIPS='20 pts : Irritant faible\n40 pts : Engagement client (opportunité engagée)\n80 pts : Besoin réglementaire / conformité\n100 pts : Impact business direct (hausse de CA, réduction du churn, acquisition)';
+const BL_CONF_TIPS='20 pts : Hypothèse, intuition\n40 pts : Quelques retours utilisateurs\n80 pts : Retours support et terrain\n100 pts : Metrics, tests utilisateurs ET réglementation (les trois)\n\nUne réglementation seule, sans retour utilisateur, support ni métrique, vaut 20.';
+const BL_EFFORT_TIPS='10 pts : jusqu\'à 1 semaine\n20 pts : jusqu\'à 2 semaines\n40 pts : 1 sprint\n80 pts : 2 sprints\n100 pts : plus de 2 sprints';
 const BL_RISK_TIPS='1 : Aucun risque si non livré, fonctionnalité optionnelle\n2 : Insatisfaction utilisateur probable mais tolérable\n5 : Perte de clients ou dégradation significative de l\'expérience\n8 : Risque légal, financier ou perte majeure de clients si non livré';
 const BL_CRIT_TIPS='1 : Nice to have, aucune urgence\n2 : Demande récurrente mais non bloquante\n5 : Engagement client ou deadline connue\n8 : Bloquant, obligation légale ou incident en production';
 
@@ -2168,12 +2168,7 @@ function currentTeamMethod(){
   const t=S.teams.find(t=>String(t.id)===String(selectedTeamId));
   return t?.scoring_method||'rice';
 }
-function riceScore(r){
-  if(!r.effort)return 0;
-  if(currentTeamMethod()==='rricce')
-    return Math.round((r.reach*r.risk*r.impact*r.criticality*r.confidence)/r.effort);
-  return Math.round((r.reach*r.impact*r.confidence)/r.effort);
-}
+function riceScore(r){return computeScore(r,currentTeamMethod());}
 
 function infoIcon(tip){
   return `<span class="rice-info" data-tip="${tip.replace(/"/g,'&quot;')}" onmouseenter="showBlTip(event,this)" onmouseleave="hideBlTip()"><span class="material-icons-round">info</span></span>`;
@@ -2309,7 +2304,7 @@ function renderGanttFor(backlogItems, wrapId){
     const sb=spMap.get(String(b.sprint_id));
     const da=sa?.start?new Date(sa.start):new Date('9999-01-01');
     const db=sb?.start?new Date(sb.start):new Date('9999-01-01');
-    return da-db||riceScore(b)-riceScore(a);
+    return da-db||compareScores(riceScore(a),riceScore(b));
   });
   if(!items.length){
     wrap.innerHTML=`<div class="gantt-empty">Aucun Work Item avec sprint planifié.<br><span style="font-size:12px">Assigne un sprint dans l'onglet Priorisation pour visualiser la chronologie.</span></div>`;
@@ -2407,21 +2402,7 @@ function renderGanttFor(backlogItems, wrapId){
     if(!sp?.start||!sp?.end)return `<div class="gantt-wi-row" style="width:${totalW}px;height:${ROW_H}px" data-gantt-bar-id="${r.jira_id||r.id}"></div>`;
     const spStartX=toX(sp.start);
     const spW=toX(sp.end)+PX-spStartX;               // largeur totale du sprint assigné
-    const e=r.effort;
-    let bx,bw;
-    if(!e||e<=3){
-      // effort 0/3 = 1 sprint entier ; effort 1 = 7j ; effort 2 = 14j (+ contour fantôme)
-      const {days,firstStartX}=nSprintsBack(sp,1);
-      if(!e||e===3){bx=firstStartX;bw=days*PX;}
-      else{bx=spStartX;bw=Math.min((e<=1?7:14)*PX,spW);}
-    } else if(e<=5){
-      const {days,firstStartX}=nSprintsBack(sp,2);
-      bx=firstStartX;bw=days*PX;
-    } else {
-      const {days,firstStartX}=nSprintsBack(sp,3);
-      bx=firstStartX;bw=days*PX;
-    }
-    bw=Math.max(16,bw);
+    const {bx,bw,partial}=ganttBar(r.effort,{spStartX,spW,PX,nSprintsBack:n=>nSprintsBack(sp,n)});
     // Contour étendu : sprint le plus tôt parmi les tickets enfants chargés
     let childMinStartX=null;
     for(const ch of (blGanttChildren[r.jira_id]||[])){
@@ -2429,11 +2410,11 @@ function renderGanttFor(backlogItems, wrapId){
       const chSp=spName?spNameMap.get(spName):null;
       if(chSp?.start){const chX=toX(chSp.start);if(childMinStartX===null||chX<childMinStartX)childMinStartX=chX;}
     }
-    // Pour effort 1/2, le contour couvre au moins le sprint complet ; pour les autres, il part du début de la barre
-    const baseOutlineLeft=(e===1||e===2)?spStartX:bx;
+    // Pour une durée en jours, le contour couvre au moins le sprint complet ; pour les autres, il part du début de la barre
+    const baseOutlineLeft=partial?spStartX:bx;
     const outlineLeft=childMinStartX!==null?Math.min(baseOutlineLeft,childMinStartX):baseOutlineLeft;
     const outlineRight=toX(sp.end)+PX;
-    const showOutline=outlineLeft<bx||(e===1||e===2);
+    const showOutline=outlineLeft<bx||partial;
     const href=r.jira_id?`${JIRA}${encodeURIComponent(r.jira_id)}`:null;
     const lbl=(r.label||'').replace(/</g,'&lt;').replace(/"/g,'&quot;');
     const sc=riceScore(r);
@@ -2445,7 +2426,7 @@ function renderGanttFor(backlogItems, wrapId){
       :` style="left:${bx}px;width:${bw}px;background:${bc(r.id)};height:24px"`;
     return `<div class="gantt-wi-row" style="width:${totalW}px;height:${ROW_H}px" data-gantt-bar-id="${r.jira_id||r.id}">
       ${outlineHtml}
-      <div class="gantt-bar${barExtraClass}"${dragFeatAttrs} title="${lbl} · RICE: ${sc||'—'} · Effort: ${r.effort||0}">
+      <div class="gantt-bar${barExtraClass}"${dragFeatAttrs} title="${lbl}${sc!==null?` · RICE: ${sc}`:''}${r.effort?` · Effort: ${r.effort}`:''}">
         <span class="gantt-bar-label">${r.jira_id||lbl}</span>
         ${href?`<a class="gantt-bar-link" href="${href}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><span class="material-icons-round">open_in_new</span></a>`:''}
       </div>
@@ -2916,8 +2897,8 @@ function renderBacklog(){
   // Trier
   rows.sort((a,b)=>{
     let av,bv;
-    if(blSort.col==='score'){av=a._score;bv=b._score;}
-    else if(blSort.col==='jira_id'){av=a.jira_id||'';bv=b.jira_id||'';}
+    if(blSort.col==='score')return compareScores(a._score,b._score,blSort.dir);
+    if(blSort.col==='jira_id'){av=a.jira_id||'';bv=b.jira_id||'';}
     else if(blSort.col==='label'){av=a.label||'';bv=b.label||'';}
     else if(blSort.col==='sprint'){av=a.sprint_id||0;bv=b.sprint_id||0;}
     else{av=a[blSort.col]||0;bv=b[blSort.col]||0;}
@@ -3026,7 +3007,7 @@ function renderBacklog(){
         <td style="text-align:center">${r.confidence||0}</td>
         <td style="text-align:center">${r.effort||0}</td>
         <td style="text-align:center;vertical-align:middle"><div style="display:flex;justify-content:center;align-items:center">${r.dev_validated?'<span class="material-icons-round" style="font-size:16px;color:var(--success)">check_circle</span>':'<span class="material-icons-round" style="font-size:16px;color:var(--border)">radio_button_unchecked</span>'}</div></td>
-        <td class="bl-score ${score===0?'zero':''}">${score||'—'}</td>
+        <td class="bl-score ${score===0?'zero':''}">${score??''}</td>
       </tr>`;
       return `<tr>
         <td class="bl-sk" style="width:36px;padding:6px 4px;text-align:center;left:0">${r.jira_id?`<button class="bl-prio-expand-btn${blPrioExpanded.has(r.jira_id)?' open':''}" data-jira="${r.jira_id}" onclick="togglePrioChildren('${r.jira_id}',this)" title="Tickets enfants"><span class="material-icons-round">chevron_right</span></button>`:`<span id="bl-jira-link-${r.id}" style="color:var(--text3);display:inline-flex;align-items:center" title="Saisir un ID Jira"><span class="material-icons-round" style="font-size:18px">link_off</span></span>`}</td>
@@ -3035,14 +3016,14 @@ function renderBacklog(){
         <td class="bl-sk bl-sk-sep" style="width:40px;left:var(--bl-L4);text-align:center;padding:4px">${noteIconHtml(r)}</td>
         <td style="text-align:center;vertical-align:middle" id="bl-report-${r.id}"><div style="display:flex;justify-content:center;align-items:center"><button class="icon-btn" onclick="blToggleCarryOver(${r.id})" title="Report de sprint" style="padding:2px;display:flex;align-items:center;justify-content:center">${(r.carry_over_count||0)>=1?'<span class="material-icons-round" style="font-size:18px;color:var(--warning)">check_circle</span>':'<span class="material-icons-round" style="font-size:18px;color:var(--text3)">radio_button_unchecked</span>'}</button></div></td>
         <td style="min-width:140px"><select class="bl-select" onchange="blUpdate(${r.id},{sprint_id:this.value||null})">${sprintOpts(r.sprint_id)}</select></td>
-        <td><select class="bl-select" onchange="blUpdate(${r.id},{reach:Number(this.value)})">${selOpts([0,20,40,80,100],r.reach)}</select></td>
+        <td><select class="bl-select" onchange="blUpdate(${r.id},{reach:Number(this.value)})">${selOpts([0,...SCORE_POINTS],r.reach)}</select></td>
         ${isRricce?`<td><select class="bl-select" onchange="blUpdate(${r.id},{risk:Number(this.value)})">${selOpts([0,1,2,5,8],r.risk)}</select></td>`:''}
-        <td><select class="bl-select" onchange="blUpdate(${r.id},{impact:Number(this.value)})">${selOpts([0,20,40,80,100],r.impact)}</select></td>
+        <td><select class="bl-select" onchange="blUpdate(${r.id},{impact:Number(this.value)})">${selOpts([0,...SCORE_POINTS],r.impact)}</select></td>
         ${isRricce?`<td><select class="bl-select" onchange="blUpdate(${r.id},{criticality:Number(this.value)})">${selOpts([0,1,2,5,8],r.criticality)}</select></td>`:''}
-        <td><select class="bl-select" onchange="blUpdate(${r.id},{confidence:Number(this.value)})">${selOpts([0,20,40,80,100],r.confidence)}</select></td>
-        <td><select class="bl-select" onchange="blUpdate(${r.id},{effort:Number(this.value)})">${selOpts([0,1,2,3,5,8],r.effort)}</select></td>
+        <td><select class="bl-select" onchange="blUpdate(${r.id},{confidence:Number(this.value)})">${selOpts([0,...SCORE_POINTS],r.confidence)}</select></td>
+        <td><select class="bl-select" onchange="blUpdate(${r.id},{effort:Number(this.value)})">${selOpts([0,...EFFORT_POINTS],r.effort)}</select></td>
         <td style="text-align:center;vertical-align:middle" id="bl-dev-${r.id}"><div style="display:flex;justify-content:center;align-items:center"><button class="icon-btn" onclick="blUpdate(${r.id},{dev_validated:${r.dev_validated?0:1}})" title="Validation effort tech lead" style="padding:2px;display:flex;align-items:center;justify-content:center">${r.dev_validated?'<span class="material-icons-round" style="font-size:18px;color:var(--success)">check_circle</span>':'<span class="material-icons-round" style="font-size:18px;color:var(--text3)">radio_button_unchecked</span>'}</button></div></td>
-        <td class="bl-score ${score===0?'zero':''}" id="bl-score-${r.id}">${score||'—'}</td>
+        <td class="bl-score ${score===0?'zero':''}" id="bl-score-${r.id}">${score??''}</td>
         <td><button class="icon-btn" onclick="blDelete(${r.id})" title="Supprimer"><span class="material-icons-round" style="font-size:16px;color:var(--danger)">delete</span></button></td>
       </tr>`;
     }).join('');
@@ -3089,7 +3070,7 @@ async function blUpdate(id,patch){
   // Recalculer le score à la volée
   const score=riceScore(item);
   const scoreEl=document.getElementById('bl-score-'+id);
-  if(scoreEl){scoreEl.textContent=score||'—';scoreEl.className='bl-score'+(score===0?' zero':'');}
+  if(scoreEl){scoreEl.textContent=score??'';scoreEl.className='bl-score'+(score===0?' zero':'');}
   // Mettre à jour l'icône dev_validated immédiatement
   if('dev_validated' in patch){
     const devEl=document.getElementById('bl-dev-'+id);
@@ -3559,7 +3540,7 @@ function _rdmCardHtml({sprint,groups,projProgress,isPast,objBands},colorMap,anim
     return`<div class="rdm-group" style="--rdm-color:${color}">
       <div class="rdm-group-header"><span class="rdm-group-label">${label}</span>${pctLabel}</div>
       ${barHtml}
-      <ul class="rdm-feature-list">${[...feats].sort((a,b)=>{const sa=riceScore(a),sb=riceScore(b);return sa===0&&sb===0?0:sa===0?1:sb===0?-1:sb-sa;}).map(f=>`
+      <ul class="rdm-feature-list">${[...feats].sort((a,b)=>compareScores(riceScore(a),riceScore(b))).map(f=>`
         <li class="rdm-feature${f._done?' rdm-feature--done':''}">
           ${f._done?'<span class="material-icons-round rdm-check">check_circle</span>':`<span class="rdm-dot" style="background:${color}"></span>`}
           <span class="rdm-feature-label" title="${(f.label||'').replace(/"/g,'&quot;')}">${f.label||f.jira_id||'—'}</span>
