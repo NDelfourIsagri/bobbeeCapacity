@@ -38,4 +38,42 @@ function ganttBar(effort,{spStartX,spW,PX,nSprintsBack}){
   return{bx:firstStartX,bw:Math.max(16,days*PX),partial:false};
 }
 
-if(typeof module!=='undefined')module.exports={SCORE_POINTS,EFFORT_POINTS,EFFORT_DURATION,effortDuration,computeScore,compareScores,ganttBar};
+const JIRA_RICE_FIELDS={
+  reach:'customfield_14087',
+  impact:'customfield_14088',
+  confidence:'customfield_14089',
+  effort:'customfield_14090',
+};
+const JIRA_RICE_SCORE='customfield_14091';
+
+// Jira l'emporte s'il a une valeur, sinon bobbee ; les champs modifiés dans bobbee (changed) l'emportent sur Jira.
+// Jira reçoit toujours le score RICE, y compris pour les équipes RRICCE.
+function reconcileRice(item,fields,changed=[]){
+  const local={},jira={},rejected=[],replaced=[],values={};
+  for(const[key,id]of Object.entries(JIRA_RICE_FIELDS)){
+    const grid=key==='effort'?EFFORT_POINTS:SCORE_POINTS;
+    const mine=Number(item[key])||0;
+    const theirs=Number(fields[id])||0;
+    if(changed.includes(key)){
+      values[key]=mine;
+      if(mine!==theirs&&(!mine||grid.includes(mine)))jira[id]=mine||null;
+    }else if(theirs){
+      values[key]=theirs;
+      if(!grid.includes(theirs))rejected.push({field:key,value:theirs});
+      else if(mine!==theirs){local[key]=theirs;if(mine)replaced.push({field:key,from:mine,to:theirs});}
+    }else{
+      // une valeur hors grille (base non migrée) ne part jamais vers Jira
+      values[key]=grid.includes(mine)?mine:0;
+      if(values[key])jira[id]=mine;
+    }
+  }
+  if(!rejected.length){
+    const current=fields[JIRA_RICE_SCORE]??null;
+    const complete=Object.keys(JIRA_RICE_FIELDS).every(k=>values[k]);
+    const score=complete?computeScore(values,'rice'):null;
+    if(score!==current&&(complete||changed.length))jira[JIRA_RICE_SCORE]=score;
+  }
+  return{local,jira,rejected,replaced};
+}
+
+if(typeof module!=='undefined')module.exports={JIRA_RICE_FIELDS,JIRA_RICE_SCORE,reconcileRice,SCORE_POINTS,EFFORT_POINTS,EFFORT_DURATION,effortDuration,computeScore,compareScores,ganttBar};

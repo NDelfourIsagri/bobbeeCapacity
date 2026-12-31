@@ -3082,6 +3082,7 @@ async function blUpdate(id,patch){
       reach:item.reach,impact:item.impact,confidence:item.confidence,effort:item.effort,
       risk:item.risk,criticality:item.criticality,devValidated:item.dev_validated
     });
+    if(saved?.jiraWarning)toast(`${item.jira_id} : ${saved.jiraWarning}`,'warning');
     // Mettre à jour le compteur de reports si le serveur a détecté un report
     if(saved?.carryOverCount!==undefined&&saved.carryOverCount!==item.carry_over_count){
       item.carry_over_count=saved.carryOverCount;
@@ -3154,9 +3155,14 @@ async function syncJira(btnId, statusId){
     const parts=[];
     if(r.sprints_synced)parts.push(`${r.sprints_synced} sprint(s) ← Jira`);
     if(r.pushed_to_jira)parts.push(`${r.pushed_to_jira} sprint(s) → Jira`);
+    if(r.rice_from_jira)parts.push(`${r.rice_from_jira} notation(s) RICE ← Jira`);
+    if(r.rice_to_jira)parts.push(`${r.rice_to_jira} notation(s) RICE → Jira`);
+    if(r.replaced?.length)parts.push(`${r.replaced.length} valeur(s) bobbee remplacée(s)`);
     const sprintPart=parts.length?` · ${parts.join(', ')}` :'';
     const msg=`Synchronisé le ${new Date().toLocaleString('fr-FR')} — ${r.imported} importé(s), ${r.updated} mis à jour, ${r.skipped} ignoré(s)${sprintPart}`;
     if(status)status.textContent=msg;
+    if(r.rejected?.length)toast(`Valeurs Jira hors grille, non importées : ${r.rejected.map(x=>`${x.jiraId} ${x.field}=${x.value}`).join(', ')}`,'warning');
+    if(r.errors?.length)toast(`Envoi RICE vers Jira en échec : ${r.errors.join(' | ')}`,'error');
     toast(`${r.imported} importé(s), ${r.updated} mis à jour${sprintPart}`,'success');
     await loadBacklog();
     _ganttChildrenLoaded=false;_crossTeamLoaded=false;

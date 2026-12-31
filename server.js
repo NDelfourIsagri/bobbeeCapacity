@@ -13,6 +13,12 @@ const https      = require('https');
 const crypto     = require('crypto');
 const nodemailer = require('nodemailer');
 require('dotenv').config();
+// scoring.js est partagé avec le navigateur ; server.js peut être à la racine ou à côté de assets/
+const { JIRA_RICE_FIELDS, JIRA_RICE_SCORE, reconcileRice } = require(
+  [['www', 'bobbeeCapacity'], []]
+    .map(dir => path.join(__dirname, ...dir, 'assets', 'js', 'scoring.js'))
+    .find(file => require('fs').existsSync(file))
+);
 
 // ── Mailer ──────────────────────────────────────────────
 // Utilise sendmail (binaire local) si SMTP_USER est vide,
@@ -769,6 +775,56 @@ function gridError({ reach, impact, confidence, effort }) {
   return null;
 }
 
+const RICE_FIELD_IDS = [...Object.values(JIRA_RICE_FIELDS), JIRA_RICE_SCORE];
+const jiraQueues = new Map();
+
+// Envois sérialisés par ticket : deux modifications rapprochées ne doivent pas se croiser
+function pushRiceToJira(key, item, changed) {
+  const run = async () => {
+    const url = `/rest/api/3/issue/${encodeURIComponent(key)}`;
+    const issue = await jiraRequest(`${url}?fields=${RICE_FIELD_IDS.join(',')}`);
+    const { jira, rejected } = reconcileRice(item, issue.fields || {}, changed);
+    if (Object.keys(jira).length) await jiraPost(url, { fields: jira }, 'PUT');
+    return rejected.length
+      ? `score RICE non envoyé, valeur Jira hors grille : ${rejected.map(r => `${r.field}=${r.value}`).join(', ')}`
+      : null;
+  };
+  const next = (jiraQueues.get(key) || Promise.resolve()).catch(() => {}).then(run);
+  jiraQueues.set(key, next);
+  return next;
+}
+
+// Synchro : applique les valeurs Jira dans bobbee et complète les champs vides de Jira
+async function syncRice(teamId, issues) {
+  const byKey = new Map(issues.map(i => [i.key, i.fields || {}]));
+  const [rows] = await pool.query(
+    'SELECT id, jira_id, reach, impact, confidence, effort FROM backlog WHERE team_id=? AND jira_id IN (?)',
+    [teamId, [...byKey.keys()]]
+  );
+  const result = { rice_from_jira: 0, rice_to_jira: 0, replaced: [], rejected: [], errors: [] };
+  for (const row of rows) {
+    const jiraId = row.jira_id;
+    const { local, jira, rejected, replaced } = reconcileRice(row, byKey.get(jiraId));
+    result.replaced.push(...replaced.map(r => ({ jiraId, ...r })));
+    result.rejected.push(...rejected.map(r => ({ jiraId, ...r })));
+    const columns = Object.keys(local);
+    if (columns.length) {
+      await pool.query(`UPDATE backlog SET ${columns.map(c => `${c}=?`).join(',')} WHERE id=?`, [...Object.values(local), row.id]);
+      result.rice_from_jira++;
+    }
+    if (Object.keys(jira).length) {
+      try {
+        await jiraPost(`/rest/api/3/issue/${encodeURIComponent(jiraId)}`, { fields: jira }, 'PUT');
+        result.rice_to_jira++;
+      } catch (e) {
+        result.errors.push(`${jiraId} : ${e.message}`);
+      }
+    }
+  }
+  if (result.replaced.length) console.log('[SyncRICE] valeurs remplacées par Jira :', JSON.stringify(result.replaced));
+  return result;
+}
+
 app.get('/api/backlog', auth, aw(async (req, res) => {
   const { teamId, source, syncSprints } = req.query;
   if (!teamId) return res.status(400).json({ error: 'teamId requis' });
@@ -886,7 +942,7 @@ app.put('/api/backlog/:id', auth, adminOnly, aw(async (req, res) => {
   if (invalid) return res.status(400).json({ error: invalid });
 
   // Détection de report : sprint déplacé depuis un sprint déjà commencé vers un sprint ultérieur
-  const [curRows] = await pool.query('SELECT sprint_id, carry_over_count, original_sprint_id FROM backlog WHERE id=?', [req.params.id]);
+  const [curRows] = await pool.query('SELECT sprint_id, carry_over_count, original_sprint_id, reach, impact, confidence, effort FROM backlog WHERE id=?', [req.params.id]);
   const cur = curRows[0];
   let carryOverCount = cur?.carry_over_count ?? 0;
   let originalSprintId = cur?.original_sprint_id ?? null;
@@ -910,7 +966,19 @@ app.put('/api/backlog/:id', auth, adminOnly, aw(async (req, res) => {
     'UPDATE backlog SET jira_id=?,label=?,sprint_id=?,reach=?,impact=?,confidence=?,effort=?,risk=?,criticality=?,dev_validated=?,carry_over_count=?,original_sprint_id=? WHERE id=?',
     [jiraId??'', label??'', sprintId||null, reach||0, impact||0, confidence||0, effort||0, risk||0, criticality||0, devValidated?1:0, carryOverCount, originalSprintId, req.params.id]
   );
-  res.json({ ok: true, carryOverCount });
+
+  let jiraWarning = null;
+  const changed = cur
+    ? Object.keys(JIRA_RICE_FIELDS).filter(k => Number(cur[k] || 0) !== Number(req.body[k] || 0))
+    : [];
+  if (changed.length && process.env.JIRA_BASE_URL && /^[A-Z][A-Z0-9_]*-\d+$/.test(jiraId || '')) {
+    try {
+      jiraWarning = await pushRiceToJira(jiraId, req.body, changed);
+    } catch (e) {
+      jiraWarning = `RICE non envoyé à Jira : ${e.message}`;
+    }
+  }
+  res.json({ ok: true, carryOverCount, jiraWarning });
 }));
 
 // PUT /api/backlog/:id/carry-over — marque ou réinitialise un report de sprint
@@ -961,7 +1029,7 @@ app.post('/api/jira/sync', auth, adminOnly, aw(async (req, res) => {
 
   // 2. Requête Jira filtrée sur l'équipe active via son UID (+ champ sprint)
   const rawJql = `project IN (10259) AND type IN (10467) AND status != "10 - termine" AND "Team[Team]" = "${jiraUid}" ORDER BY created DESC`;
-  const data = await jiraRequest(`/rest/api/3/search/jql?jql=${encodeURIComponent(rawJql)}&fields=summary,description,customfield_10020&maxResults=500`);
+  const data = await jiraRequest(`/rest/api/3/search/jql?jql=${encodeURIComponent(rawJql)}&fields=summary,description,customfield_10020,${RICE_FIELD_IDS.join(',')}&maxResults=500`);
 
   if (!data?.issues?.length) return res.json({ imported: 0, updated: 0, skipped: 0, sprints_synced: 0 });
 
@@ -1096,7 +1164,9 @@ app.post('/api/jira/sync', auth, adminOnly, aw(async (req, res) => {
     imported++;
   }
 
-  res.json({ imported, updated, skipped, sprints_synced, pushed_to_jira });
+  const rice = await syncRice(teamId, data.issues);
+
+  res.json({ imported, updated, skipped, sprints_synced, pushed_to_jira, ...rice });
 }));
 
 // POST /api/jira/sync-velocities — met à jour velocity_current et velocity_actual
