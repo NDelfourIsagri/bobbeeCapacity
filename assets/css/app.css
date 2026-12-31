@@ -156,6 +156,7 @@ tr:hover td{background:var(--chip);}
 /* CHART */
 .chart-wrap{position:relative;height:240px;}
 .chart-wrap-donut{position:relative;height:300px;}
+.chart-empty-msg{display:flex;align-items:center;justify-content:center;height:100%;margin:0;padding:16px;text-align:center;color:var(--text3);font-size:13px;}
 
 /* BOTTOM NAV */
 .bottom-nav{display:none;position:fixed;bottom:0;left:0;right:0;background:var(--surface);backdrop-filter:blur(20px);border-top:1px solid var(--border);z-index:200;padding:8px 0 max(8px,env(safe-area-inset-bottom));}

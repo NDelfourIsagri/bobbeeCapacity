@@ -1285,6 +1285,18 @@ async function doCloseSprint(){
 // ── CHARTS ───────────────────────────────────────────────
 function cv(v){return getComputedStyle(document.body).getPropertyValue(v).trim();}
 function dChart(id,type,data,opts){if(charts[id]){charts[id].destroy();delete charts[id];}charts[id]=new Chart(document.getElementById(id),{type,data,options:opts});}
+// Dessine le graphique si hasData, sinon affiche un état « non renseigné » propre (sans fabriquer de données)
+function drawChartOr(wrapId,canvasId,hasData,emptyMsg,draw){
+  const wrap=document.getElementById(wrapId);
+  if(!wrap)return;
+  if(!hasData){
+    if(charts[canvasId]){charts[canvasId].destroy();delete charts[canvasId];}
+    wrap.innerHTML=`<p class="chart-empty-msg">${emptyMsg}</p>`;
+    return;
+  }
+  if(!document.getElementById(canvasId))wrap.innerHTML=`<canvas id="${canvasId}"></canvas>`;
+  draw();
+}
 const DONUT_COLORS=['#6366f1','#ec4899','#f59e0b','#10b981','#ef4444','#3b82f6','#8b5cf6','#06b6d4','#84cc16','#f97316','#a855f7','#0ea5e9'];
 // Couleurs fixes par type de ticket (comparaison insensible à la casse)
 const _TYPE_COLOR={'user story':'#10b981','rsd':'#84cc16','enabler':'#3b82f6','activateur':'#3b82f6','bug':'#f97316','hotfix':'#ef4444','hot fix':'#ef4444','incident':'#ef4444'};
@@ -1477,21 +1489,25 @@ function renderCharts(){
     plugins:{legend:{labels:{color:t2,font:{family:ff,size:11}}},tooltip:{backgroundColor:'rgba(0,0,0,0.8)',titleFont:{family:ff},bodyFont:{family:ff}}},
     scales:{x:{ticks:{color:t2,font:{family:ff,size:11}},grid:{color:dv}},y:{ticks:{color:t2,font:{family:ff,size:11}},grid:{color:dv},beginAtZero:true}}};
   const labels=sprints.map(s=>s.name+(!s.closed&&new Date(s.start)<=now?' (en cours)':''));
-  dChart('chart-velocity','bar',{labels,datasets:[
+  const velHasData=sprints.some(s=>(s.velocityPlanned||0)>0||s.velocityActual!=null);
+  drawChartOr('wrap-chart-velocity','chart-velocity',velHasData,'Vélocité non renseignée pour ces sprints',()=>dChart('chart-velocity','bar',{labels,datasets:[
     {label:'Planifiée',data:sprints.map(s=>s.velocityPlanned||0),backgroundColor:pr+'55',borderColor:pr,borderWidth:2,borderRadius:8},
     {label:'Réalisée',data:sprints.map(s=>s.velocityActual||null),backgroundColor:sc+'55',borderColor:sc,borderWidth:2,borderRadius:8}
-  ]},base);
+  ]},base));
   const gS=sprints.filter(s=>(s.objectives||[]).length>0);
-  const gLabels=gS.map(s=>s.name+(!s.closed&&new Date(s.start)<=now?' (en cours)':''));
-  const warnG=cv('--warning')||'#f59e0b';
-  dChart('chart-goals','bar',{labels:gLabels,datasets:[
-    {label:'Atteints',data:gS.map(s=>s.objectives.filter(o=>o.done).length),backgroundColor:sc+'88',borderColor:sc,borderWidth:2,borderRadius:6,stack:'obj'},
-    {label:'Restants',data:gS.map(s=>s.objectives.length-s.objectives.filter(o=>o.done).length),backgroundColor:warnG+'55',borderColor:warnG,borderWidth:2,borderRadius:6,stack:'obj'}
-  ]},{...base,scales:{...base.scales,y:{...base.scales.y,stacked:true,ticks:{color:t2,font:{family:ff,size:11},stepSize:1}},x:{...base.scales.x,stacked:true}}});
+  drawChartOr('wrap-chart-goals','chart-goals',gS.length>0,'Aucun objectif renseigné',()=>{
+    const gLabels=gS.map(s=>s.name+(!s.closed&&new Date(s.start)<=now?' (en cours)':''));
+    const warnG=cv('--warning')||'#f59e0b';
+    dChart('chart-goals','bar',{labels:gLabels,datasets:[
+      {label:'Atteints',data:gS.map(s=>s.objectives.filter(o=>o.done).length),backgroundColor:sc+'88',borderColor:sc,borderWidth:2,borderRadius:6,stack:'obj'},
+      {label:'Restants',data:gS.map(s=>s.objectives.length-s.objectives.filter(o=>o.done).length),backgroundColor:warnG+'55',borderColor:warnG,borderWidth:2,borderRadius:6,stack:'obj'}
+    ]},{...base,scales:{...base.scales,y:{...base.scales.y,stacked:true,ticks:{color:t2,font:{family:ff,size:11},stepSize:1}},x:{...base.scales.x,stacked:true}}});
+  });
   const cur=selectedSprintId
     ?S.sprints.find(s=>String(s.id)===String(selectedSprintId))
     :S.sprints.find(s=>!s.closed&&new Date(s.start)<=now&&new Date(s.end)>=now);
-  if(cur){
+  const buHasData=cur&&(cur.velocityPlanned||0)>0;
+  drawChartOr('wrap-chart-burndown','chart-burndown',buHasData,cur?'Vélocité non renseignée pour ce sprint':'Aucun sprint actif',()=>{
     const st=new Date(cur.start),en=new Date(cur.end),tot=cur.velocityPlanned||0;
     const todayDS=toDS(new Date(now.getFullYear(),now.getMonth(),now.getDate()));
     // Jours ouvrés total et écoulés
@@ -1544,7 +1560,7 @@ function renderCharts(){
     dChart('chart-burndown','line',{labels:buL,datasets},{...base,
       plugins:{...base.plugins,tooltip:{...base.plugins.tooltip,mode:'index',intersect:false}},
       scales:{...base.scales,y:{...base.scales.y,min:0}}});
-  } else dChart('chart-burndown','line',{labels:[],datasets:[]},base);
+  });
   const leaves=S.leaves,team=S.team;
   const warn=cv('--warning')||'#f59e0b';
   const cDev=[],cConv=[],cA=[];

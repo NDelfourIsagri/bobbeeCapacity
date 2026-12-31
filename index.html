@@ -284,11 +284,11 @@
       <div class="page" id="page-charts">
         <div class="page-header"><div><div class="page-title">Graphiques 📈</div><div class="page-sub">Progression et performance</div></div></div>
         <div class="grid-2" style="margin-bottom:20px">
-          <div class="card"><div class="card-title"><span class="material-icons-round">trending_up</span>Vélocité sprint par sprint</div><div class="chart-wrap"><canvas id="chart-velocity"></canvas></div></div>
-          <div class="card"><div class="card-title"><span class="material-icons-round">check_circle</span>Objectifs sprint : prévus / atteints</div><div class="chart-wrap"><canvas id="chart-goals"></canvas></div></div>
+          <div class="card"><div class="card-title"><span class="material-icons-round">trending_up</span>Vélocité sprint par sprint</div><div class="chart-wrap" id="wrap-chart-velocity"><canvas id="chart-velocity"></canvas></div></div>
+          <div class="card"><div class="card-title"><span class="material-icons-round">check_circle</span>Objectifs sprint : prévus / atteints</div><div class="chart-wrap" id="wrap-chart-goals"><canvas id="chart-goals"></canvas></div></div>
         </div>
         <div class="grid-2">
-          <div class="card"><div class="card-title"><span class="material-icons-round">trending_up</span>Burnup (sprint actuel)</div><div class="chart-wrap"><canvas id="chart-burndown"></canvas></div></div>
+          <div class="card"><div class="card-title"><span class="material-icons-round">trending_up</span>Burnup (sprint actuel)</div><div class="chart-wrap" id="wrap-chart-burndown"><canvas id="chart-burndown"></canvas></div></div>
           <div class="card"><div class="card-title"><span class="material-icons-round">balance</span>Capacité planifiée vs réelle</div><div class="chart-wrap"><canvas id="chart-capacity"></canvas></div></div>
         </div>
         <div class="grid-3" style="margin-top:20px">
