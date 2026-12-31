@@ -3082,6 +3082,11 @@ async function blUpdate(id,patch){
       reach:item.reach,impact:item.impact,confidence:item.confidence,effort:item.effort,
       risk:item.risk,criticality:item.criticality,devValidated:item.dev_validated
     });
+    if(saved?.jiraRice){
+      const{score}=saved.jiraRice;
+      const detail=score===undefined?'':score===null?' · score vidé':` · score ${score}`;
+      toast(`Jira : ${item.jira_id} → RICE mis à jour${detail}`,'success');
+    }
     if(saved?.jiraWarning)toast(`${item.jira_id} : ${saved.jiraWarning}`,'warning');
     // Mettre à jour le compteur de reports si le serveur a détecté un report
     if(saved?.carryOverCount!==undefined&&saved.carryOverCount!==item.carry_over_count){

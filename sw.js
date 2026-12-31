@@ -1,4 +1,4 @@
-const CACHE = 'bobbee-v3';
+const CACHE = 'bobbee-v4';
 const SHELL = [
   '/bobbeeCapacity/',
   '/bobbeeCapacity/assets/css/app.css',

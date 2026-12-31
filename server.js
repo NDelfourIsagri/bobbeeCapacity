@@ -784,10 +784,13 @@ function pushRiceToJira(key, item, changed) {
     const url = `/rest/api/3/issue/${encodeURIComponent(key)}`;
     const issue = await jiraRequest(`${url}?fields=${RICE_FIELD_IDS.join(',')}`);
     const { jira, rejected } = reconcileRice(item, issue.fields || {}, changed);
-    if (Object.keys(jira).length) await jiraPost(url, { fields: jira }, 'PUT');
-    return rejected.length
+    const sent = Object.keys(jira).length > 0;
+    if (sent) await jiraPost(url, { fields: jira }, 'PUT');
+    const warning = rejected.length
       ? `score RICE non envoyé, valeur Jira hors grille : ${rejected.map(r => `${r.field}=${r.value}`).join(', ')}`
       : null;
+    // score absent = inchangé, null = vidé dans Jira
+    return { sent, score: jira[JIRA_RICE_SCORE], warning };
   };
   const next = (jiraQueues.get(key) || Promise.resolve()).catch(() => {}).then(run);
   jiraQueues.set(key, next);
@@ -967,18 +970,21 @@ app.put('/api/backlog/:id', auth, adminOnly, aw(async (req, res) => {
     [jiraId??'', label??'', sprintId||null, reach||0, impact||0, confidence||0, effort||0, risk||0, criticality||0, devValidated?1:0, carryOverCount, originalSprintId, req.params.id]
   );
 
+  let jiraRice = null;
   let jiraWarning = null;
   const changed = cur
     ? Object.keys(JIRA_RICE_FIELDS).filter(k => Number(cur[k] || 0) !== Number(req.body[k] || 0))
     : [];
   if (changed.length && process.env.JIRA_BASE_URL && /^[A-Z][A-Z0-9_]*-\d+$/.test(jiraId || '')) {
     try {
-      jiraWarning = await pushRiceToJira(jiraId, req.body, changed);
+      const pushed = await pushRiceToJira(jiraId, req.body, changed);
+      if (pushed.sent) jiraRice = { score: pushed.score };
+      jiraWarning = pushed.warning;
     } catch (e) {
       jiraWarning = `RICE non envoyé à Jira : ${e.message}`;
     }
   }
-  res.json({ ok: true, carryOverCount, jiraWarning });
+  res.json({ ok: true, carryOverCount, jiraRice, jiraWarning });
 }));
 
 // PUT /api/backlog/:id/carry-over — marque ou réinitialise un report de sprint
